@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>C Scope Visualizer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap');
+
+  :root {
+    --bg:        #0d1117;
+    --bg2:       #161b22;
+    --bg3:       #21262d;
+    --border:    #30363d;
+    --text:      #e6edf3;
+    --text-dim:  #7d8590;
+    --d1: #ff7b72;   /* 深さ1: 赤 */
+    --d2: #79c0ff;   /* 深さ2: 青 */
+    --d3: #56d364;   /* 深さ3: 緑 */
+    --d4: #e3b341;   /* 深さ4: 黄 */
+    --d5: #d2a8ff;   /* 深さ5: 紫 */
+    --d6: #f78166;   /* 深さ6: オレンジ */
+    --kw:  #ff7b72;
+    --str: #a5d6ff;
+    --cmt: #8b949e;
+    --num: #79c0ff;
+    --fn:  #d2a8ff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  header {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  header h1 {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--text);
+  }
+  header h1 span { color: var(--d1); }
+
+  .btn {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 5px 13px;
+    border-radius: 6px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover { background: #2d333b; border-color: #6e7681; }
+  .btn.primary { background: #1f6feb; border-color: #388bfd; }
+  .btn.primary:hover { background: #388bfd; }
+  .btn.danger  { background: #3d1f1f; border-color: var(--d1); color: var(--d1); }
+  .btn.danger:hover { background: #5c2323; }
+
+  .main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ---- 左パネル: 入力エリア ---- */
+  .panel-input {
+    width: 340px;
+    min-width: 200px;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg2);
+    flex-shrink: 0;
+  }
+  .panel-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    padding: 8px 14px 6px;
+    border-bottom: 1px solid var(--border);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  #raw-input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.7;
+    padding: 12px 14px;
+    resize: none;
+    tab-size: 4;
+  }
+  .panel-input-footer {
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  /* ---- 右パネル: ビュー ---- */
+  .panel-view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .view-toolbar {
+    display: flex;
+    gap: 8px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+    flex-shrink: 0;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .legend {
+    display: flex;
+    gap: 10px;
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .legend-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+  }
+
+  #code-view {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: auto;
+    padding: 12px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.75;
+  }
+  #code-view::-webkit-scrollbar { width: 8px; height: 8px; }
+  #code-view::-webkit-scrollbar-track { background: var(--bg); }
+  #code-view::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .code-line {
+    display: flex;
+    align-items: flex-start;
+    padding: 0 14px;
+    min-height: 22px;
+    position: relative;
+  }
+  .code-line:hover { background: rgba(255,255,255,0.03); }
+
+  .line-num {
+    color: var(--text-dim);
+    min-width: 36px;
+    text-align: right;
+    padding-right: 16px;
+    user-select: none;
+    font-size: 11px;
+    padding-top: 2px;
+    flex-shrink: 0;
+  }
+  .line-content {
+    flex: 1;
+    white-space: pre;
+  }
+  .scope-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+    margin-left: 4px;
+    cursor: default;
+    vertical-align: middle;
+    user-select: none;
+    border: 1px solid;
+    opacity: 0.9;
+  }
+  .fold-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    border: 1px solid;
+    cursor: pointer;
+    font-size: 9px;
+    margin-right: 4px;
+    vertical-align: middle;
+    transition: opacity 0.15s;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .fold-btn:hover { opacity: 0.7; }
+
+  .folded-placeholder {
+    color: var(--text-dim);
+    font-style: italic;
+    cursor: pointer;
+  }
+  .folded-placeholder:hover { color: var(--text); }
+
+  .hidden-line { display: none; }
+
+  /* シンタックスカラー */
+  .kw  { color: var(--kw); font-weight: 500; }
+  .str { color: var(--str); }
+  .cmt { color: var(--cmt); font-style: italic; }
+  .num { color: var(--num); }
+  .fn  { color: var(--fn); }
+  .pp  { color: #ffa657; }
+
+  /* ---- ダイアログ: 初回スキャン ---- */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    backdrop-filter: blur(3px);
+  }
+  .overlay.hidden { display: none; }
+  .dialog {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px 32px;
+    min-width: 420px;
+    max-width: 560px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.6);
+  }
+  .dialog h2 {
+    font-size: 14px;
+    color: var(--text-dim);
+    margin-bottom: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .dialog .block-preview {
+    background: var(--bg3);
+    border-radius: 8px;
+    padding: 14px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    margin-bottom: 20px;
+    border-left: 3px solid;
+    line-height: 1.8;
+  }
+  .dialog-actions {
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+  }
+  .dialog .btn { font-size: 13px; padding: 7px 20px; }
+  .progress-info {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-bottom: 16px;
+  }
+  .progress-bar-wrap {
+    background: var(--bg3);
+    border-radius: 4px;
+    height: 4px;
+    margin-bottom: 18px;
+    overflow: hidden;
+  }
+  .progress-bar {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.3s;
+  }
+
+  /* スコープ深さカラーマップ */
+  .d1 { color: var(--d1); border-color: var(--d1); background: rgba(255,123,114,0.1); }
+  .d2 { color: var(--d2); border-color: var(--d2); background: rgba(121,192,255,0.1); }
+  .d3 { color: var(--d3); border-color: var(--d3); background: rgba(86,211,100,0.1); }
+  .d4 { color: var(--d4); border-color: var(--d4); background: rgba(227,179,65,0.1); }
+  .d5 { color: var(--d5); border-color: var(--d5); background: rgba(210,168,255,0.1); }
+  .d6 { color: var(--d6); border-color: var(--d6); background: rgba(247,129,102,0.1); }
+
+  .info-text {
+    font-size: 12px;
+    color: var(--text-dim);
+    flex: 1;
+  }
+</style>
+</head>
+<body>
+
+<!-- 初回スキャン ダイアログ -->
+<div class="overlay hidden" id="scan-overlay">
+  <div class="dialog">
+    <h2>ブロック スキャン</h2>
+    <div class="progress-info" id="scan-progress">ブロック 1 / 5</div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar" id="scan-bar" style="width:0%"></div>
+    </div>
+    <div class="block-preview" id="scan-preview"></div>
+    <p style="font-size:12px;color:var(--text-dim);margin-bottom:16px;">このブロックを表示しますか？</p>
+    <div class="dialog-actions">
+      <button class="btn danger" id="btn-hide">非表示</button>
+      <button class="btn primary" id="btn-show">表示</button>
+    </div>
+  </div>
+</div>
+
+<header>
+  <h1>C <span>Scope</span> Visualizer</h1>
+  <button class="btn primary" id="btn-parse">▶ 解析・表示</button>
+  <button class="btn" id="btn-expand-all">全て展開</button>
+  <button class="btn" id="btn-collapse-all">全て折りたたむ</button>
+  <span class="info-text" id="stat-text"></span>
+</header>
+
+<div class="main">
+  <!-- 左: 入力 -->
+  <div class="panel-input">
+    <div class="panel-label">C ソースコード入力 / 編集</div>
+    <textarea id="raw-input" spellcheck="false" placeholder="ここにCコードを貼り付けてください..."></textarea>
+    <div class="panel-input-footer">
+      <button class="btn" id="btn-sample">サンプル読込</button>
+    </div>
+  </div>
+
+  <!-- 右: ビュー -->
+  <div class="panel-view">
+    <div class="view-toolbar">
+      <span style="font-size:12px;color:var(--text-dim);">スコープ深さ:</span>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--d1)"></div><span style="color:var(--d1)">1</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--d2)"></div><span style="color:var(--d2)">2</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--d3)"></div><span style="color:var(--d3)">3</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--d4)"></div><span style="color:var(--d4)">4</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--d5)"></div><span style="color:var(--d5)">5</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--d6)"></div><span style="color:var(--d6)">6+</span></div>
+      </div>
+    </div>
+    <div id="code-view"></div>
+  </div>
+</div>
+
+<script>
+// ===== サンプルコード =====
+const SAMPLE = `#include <stdio.h>
+#include <stdlib.h>
+
+/* バブルソートのサンプル */
+void bubble_sort(int *arr, int n) {
+    int i, j, tmp;
+    for (i = 0; i < n - 1; i++) {
+        for (j = 0; j < n - i - 1; j++) {
+            if (arr[j] > arr[j + 1]) {
+                tmp = arr[j];
+                arr[j] = arr[j + 1];
+                arr[j + 1] = tmp;
+            }
+        }
+    }
+}
+
+int main(void) {
+    int arr[] = {64, 34, 25, 12, 22, 11, 90};
+    int n = sizeof(arr) / sizeof(arr[0]);
+    int i;
+
+    bubble_sort(arr, n);
+
+    printf("ソート結果: ");
+    for (i = 0; i < n; i++) {
+        if (i > 0) {
+            printf(", ");
+        }
+        printf("%d", arr[i]);
+    }
+    printf("\\n");
+
+    return 0;
+}`;
+
+// ===== パーサー =====
+function parseC(src) {
+  const lines = src.split('\n');
+  const result = [];
+  let depth = 0;
+  // ブロック情報: {startLine, depth, keyword, condition, id}
+  const blockStack = [];
+  let blockId = 0;
+  const blocks = {}; // id -> {startLine, depth, keyword, condition, visible}
+
+  // キーワード正規表現
+  const kwRE = /\b(if|else\s+if|else|for|while|do|switch)\b/;
+  // 行ごとに解析（簡易的な字句解析）
+  const lineInfos = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    let openCount = 0, closeCount = 0;
+    let openPositions = [], closePositions = [];
+    let inStr = false, strChar = '', inCmt = false;
+
+    // 文字ごとスキャン（文字列・コメント除外）
+    for (let c = 0; c < raw.length; c++) {
+      if (inCmt) {
+        if (raw[c] === '*' && raw[c+1] === '/') { inCmt = false; c++; }
+        continue;
+      }
+      if (inStr) {
+        if (raw[c] === '\\') { c++; continue; }
+        if (raw[c] === strChar) inStr = false;
+        continue;
+      }
+      if (raw[c] === '/' && raw[c+1] === '/') break; // 行コメント
+      if (raw[c] === '/' && raw[c+1] === '*') { inCmt = true; c++; continue; }
+      if (raw[c] === '"' || raw[c] === "'") { inStr = true; strChar = raw[c]; continue; }
+      if (raw[c] === '{') { openCount++; openPositions.push(c); }
+      if (raw[c] === '}') { closeCount++; closePositions.push(c); }
+    }
+
+    // ブロック開始検出
+    let openBlockIds = [];
+    for (let o = 0; o < openCount; o++) {
+      // この { に対応するキーワードを探す（同行か直前数行）
+      let kw = '', cond = '';
+      const searchLines = [];
+      for (let back = i; back >= Math.max(0, i-3); back--) {
+        searchLines.unshift(lines[back]);
+      }
+      const searchText = searchLines.join(' ');
+      const kwMatch = searchText.match(/\b(if|else\s+if|else|for|while|do|switch)\s*(\([^)]*\))?/);
+      if (kwMatch) {
+        kw = kwMatch[1].trim();
+        cond = kwMatch[2] ? kwMatch[2] : '';
+      } else {
+        // 関数定義？
+        const fnMatch = searchText.match(/(\w+)\s*\([^)]*\)\s*$/);
+        if (fnMatch) { kw = 'function'; cond = fnMatch[0]; }
+      }
+      depth++;
+      const bid = ++blockId;
+      blocks[bid] = {
+        startLine: i,
+        depth: depth,
+        keyword: kw,
+        condition: cond,
+        visible: true,
+        endLine: -1
+      };
+      blockStack.push(bid);
+      openBlockIds.push(bid);
+    }
+
+    // ブロック終了検出
+    let closeBlockIds = [];
+    for (let cl = 0; cl < closeCount; cl++) {
+      const bid = blockStack.pop();
+      if (bid !== undefined) {
+        blocks[bid].endLine = i;
+        closeBlockIds.push(bid);
+        depth--;
+      }
+    }
+
+    lineInfos.push({
+      raw,
+      trimmed,
+      depth: depth + openCount - openCount, // 行の開始時の深さ
+      openBlockIds,
+      closeBlockIds,
+      lineNum: i + 1
+    });
+  }
+
+  // 再計算：各行の実効深さ
+  let d = 0;
+  for (let i = 0; i < lineInfos.length; i++) {
+    const li = lineInfos[i];
+    // closeが先か openが先かで表示深さが変わる
+    // 簡易：その行に { があれば、{ の後の内容は深い
+    let startDepth = d;
+    d += li.openBlockIds.length - li.closeBlockIds.length;
+    li.displayDepth = Math.max(0, startDepth + li.closeBlockIds.length > 0 ? startDepth - li.closeBlockIds.length : startDepth);
+    if (li.closeBlockIds.length > 0 && li.openBlockIds.length === 0) {
+      li.displayDepth = Math.max(0, startDepth - li.closeBlockIds.length);
+    } else {
+      li.displayDepth = startDepth;
+    }
+  }
+
+  return { lineInfos, blocks };
+}
+
+// ===== シンタックスハイライト（HTML生成）=====
+function highlight(text) {
+  // エスケープ
+  text = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  // コメント
+  text = text.replace(/(\/\/[^\n]*)/g, '<span class="cmt">$1</span>');
+  text = text.replace(/(\/\*[\s\S]*?\*\/)/g, '<span class="cmt">$1</span>');
+
+  // 文字列・文字リテラル
+  text = text.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g, '<span class="str">$1</span>');
+
+  // プリプロセッサ
+  text = text.replace(/^(\s*#\w+)/gm, '<span class="pp">$1</span>');
+
+  // キーワード
+  const keywords = ['int','char','float','double','void','return','if','else','for','while','do','switch','case','break','continue','default','struct','union','enum','typedef','static','extern','const','unsigned','signed','long','short','sizeof','goto','auto','register','volatile','include','define'];
+  keywords.forEach(kw => {
+    const re = new RegExp(`\\b(${kw})\\b`, 'g');
+    text = text.replace(re, '<span class="kw">$1</span>');
+  });
+
+  // 数値
+  text = text.replace(/\b(\d+(\.\d+)?[fFuUlL]*)\b/g, '<span class="num">$1</span>');
+
+  return text;
+}
+
+// ===== 深さ→クラス =====
+function depthClass(d) {
+  if (d <= 0) return '';
+  const idx = Math.min(d, 6);
+  return 'd' + idx;
+}
+
+// ===== 状態 =====
+let parsed = null;
+let foldState = {}; // blockId -> bool (true=折りたたみ)
+let scanQueue = [];
+let scanIdx = 0;
+
+// ===== レンダリング =====
+function render() {
+  if (!parsed) return;
+  const { lineInfos, blocks } = parsed;
+  const view = document.getElementById('code-view');
+  view.innerHTML = '';
+
+  // どの行が「折りたたまれたブロック内」にあるかを計算
+  const hiddenLines = new Set();
+  // 折りたたみ中のブロックのstartLine〜endLineを隠す（startLineは表示）
+  for (const [bid, state] of Object.entries(foldState)) {
+    if (state) { // folded
+      const blk = blocks[bid];
+      if (blk && blk.endLine > blk.startLine) {
+        for (let l = blk.startLine + 1; l <= blk.endLine; l++) {
+          hiddenLines.add(l);
+        }
+      }
+    }
+  }
+
+  let visibleLineNum = 0;
+  for (let i = 0; i < lineInfos.length; i++) {
+    const li = lineInfos[i];
+    if (hiddenLines.has(i)) continue;
+    visibleLineNum++;
+
+    const lineDiv = document.createElement('div');
+    lineDiv.className = 'code-line';
+    lineDiv.dataset.lineIdx = i;
+
+    // 行番号
+    const numSpan = document.createElement('span');
+    numSpan.className = 'line-num';
+    numSpan.textContent = li.lineNum;
+    lineDiv.appendChild(numSpan);
+
+    // コンテンツ
+    const contentSpan = document.createElement('span');
+    contentSpan.className = 'line-content';
+
+    let html = highlight(li.raw);
+
+    // { の後にスコープバッジを付与
+    if (li.openBlockIds.length > 0) {
+      li.openBlockIds.forEach(bid => {
+        const blk = blocks[bid];
+        const dc = depthClass(blk.depth);
+        const isFolded = foldState[bid] || false;
+        const foldSymbol = isFolded ? '▶' : '▼';
+
+        // 折りたたみボタン
+        const foldBtn = `<span class="fold-btn ${dc}" data-bid="${bid}">${foldSymbol}</span>`;
+        // スコープバッジ
+        const badge = `<span class="scope-badge ${dc}">${blk.depth}</span>`;
+
+        // { の直後にバッジを挿入
+        html = html.replace(/(\{)(?![\s\S]*\{[\s\S]*$)/, `$1${foldBtn}${badge}`);
+        // 最後の { に挿入
+      });
+    }
+
+    // } の後にもバッジ
+    if (li.closeBlockIds.length > 0) {
+      li.closeBlockIds.forEach(bid => {
+        const blk = blocks[bid];
+        const dc = depthClass(blk.depth);
+        const badge = `<span class="scope-badge ${dc}" style="opacity:0.5">${blk.depth}</span>`;
+        // 最初の } の後に挿入
+        html = html.replace(/\}/, `}${badge}`);
+      });
+    }
+
+    // 折りたたまれたブロックの代替表示
+    if (li.openBlockIds.length > 0) {
+      li.openBlockIds.forEach(bid => {
+        if (foldState[bid]) {
+          const blk = blocks[bid];
+          const lineCount = blk.endLine - blk.startLine;
+          const dc = depthClass(blk.depth);
+          const placeholder = `<span class="folded-placeholder ${dc}" data-bid="${bid}"> … [${lineCount}行 折りたたみ中] </span>`;
+          html += placeholder;
+        }
+      });
+    }
+
+    contentSpan.innerHTML = html;
+    lineDiv.appendChild(contentSpan);
+    view.appendChild(lineDiv);
+  }
+
+  // イベント: 折りたたみボタン
+  view.querySelectorAll('.fold-btn, .folded-placeholder').forEach(el => {
+    el.addEventListener('click', (e) => {
+      const bid = parseInt(e.currentTarget.dataset.bid);
+      foldState[bid] = !foldState[bid];
+      render();
+    });
+  });
+
+  // 統計
+  const totalBlocks = Object.keys(blocks).length;
+  const foldedCount = Object.values(foldState).filter(v => v).length;
+  document.getElementById('stat-text').textContent =
+    `ブロック総数: ${totalBlocks}  |  折りたたみ中: ${foldedCount}`;
+}
+
+// ===== 初回スキャン ダイアログ =====
+function startScan() {
+  const { blocks } = parsed;
+  // 制御構文ブロックのみキュー
+  scanQueue = Object.entries(blocks)
+    .filter(([, blk]) => ['if','else if','else','for','while','do','switch'].includes(blk.keyword))
+    .sort(([,a],[,b]) => a.startLine - b.startLine)
+    .map(([id]) => parseInt(id));
+  scanIdx = 0;
+  foldState = {};
+
+  if (scanQueue.length === 0) {
+    render();
+    return;
+  }
+  showNextScan();
+}
+
+function showNextScan() {
+  if (scanIdx >= scanQueue.length) {
+    document.getElementById('scan-overlay').classList.add('hidden');
+    render();
+    return;
+  }
+  const overlay = document.getElementById('scan-overlay');
+  overlay.classList.remove('hidden');
+
+  const bid = scanQueue[scanIdx];
+  const blk = parsed.blocks[bid];
+  const li = parsed.lineInfos[blk.startLine];
+  const dc = depthClass(blk.depth);
+
+  // プログレス
+  const pct = Math.round((scanIdx / scanQueue.length) * 100);
+  document.getElementById('scan-progress').textContent =
+    `ブロック ${scanIdx + 1} / ${scanQueue.length}`;
+  document.getElementById('scan-bar').style.width = pct + '%';
+  document.getElementById('scan-bar').style.background = `var(--${dc.replace('d','d')})`;
+
+  // プレビュー
+  const preview = document.getElementById('scan-preview');
+  const kw = blk.keyword || '';
+  const cond = blk.cond || '';
+  const endLine = blk.endLine;
+  const linesInBlock = endLine - blk.startLine;
+  preview.className = `block-preview ${dc}`;
+
+  // 前後3行を表示
+  let previewLines = [];
+  for (let l = blk.startLine; l <= Math.min(blk.startLine + 3, parsed.lineInfos.length - 1); l++) {
+    previewLines.push(parsed.lineInfos[l].raw.replace(/</g,'&lt;').replace(/>/g,'&gt;'));
+  }
+  if (linesInBlock > 4) previewLines.push(`  ... (${linesInBlock}行)`);
+
+  preview.innerHTML = previewLines.join('\n');
+}
+
+document.getElementById('btn-show').addEventListener('click', () => {
+  const bid = scanQueue[scanIdx];
+  foldState[bid] = false;
+  scanIdx++;
+  showNextScan();
+});
+
+document.getElementById('btn-hide').addEventListener('click', () => {
+  const bid = scanQueue[scanIdx];
+  foldState[bid] = true;
+  scanIdx++;
+  showNextScan();
+});
+
+// ===== メインボタン =====
+document.getElementById('btn-parse').addEventListener('click', () => {
+  const src = document.getElementById('raw-input').value;
+  if (!src.trim()) return;
+  parsed = parseC(src);
+  startScan();
+});
+
+document.getElementById('btn-sample').addEventListener('click', () => {
+  document.getElementById('raw-input').value = SAMPLE;
+});
+
+document.getElementById('btn-expand-all').addEventListener('click', () => {
+  if (!parsed) return;
+  Object.keys(foldState).forEach(k => { foldState[k] = false; });
+  render();
+});
+
+document.getElementById('btn-collapse-all').addEventListener('click', () => {
+  if (!parsed) return;
+  Object.keys(parsed.blocks).forEach(k => {
+    const blk = parsed.blocks[k];
+    if (['if','else if','else','for','while','do','switch'].includes(blk.keyword)) {
+      foldState[k] = true;
+    }
+  });
+  render();
+});
+
+// 入力変更時は自動再解析（デバウンス）
+let debounceTimer;
+document.getElementById('raw-input').addEventListener('input', () => {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    if (!parsed) return; // まだ一度も解析していなければスキップ
+    const src = document.getElementById('raw-input').value;
+    if (!src.trim()) return;
+    const prevFold = { ...foldState };
+    parsed = parseC(src);
+    // 折りたたみ状態をできるだけ維持
+    foldState = prevFold;
+    render();
+  }, 600);
+});
+
+// 初期状態にサンプルをセット
+document.getElementById('raw-input').value = SAMPLE;
+</script>
+</body>
+</html>
