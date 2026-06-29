@@ -1,4 +1,4 @@
-# Scope Visualizer
+# Scope Visualizer 
 
 > **A human-cognitive-limit-aware interface for AI-generated code.**
 
